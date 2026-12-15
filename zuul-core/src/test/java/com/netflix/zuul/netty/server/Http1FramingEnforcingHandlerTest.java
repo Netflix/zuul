@@ -21,6 +21,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.netflix.netty.common.throttle.RejectionUtils;
 import com.netflix.netty.common.throttle.RequestRejectedEvent;
 import com.netflix.zuul.stats.status.ZuulStatusCategory;
+import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.embedded.EmbeddedChannel;
@@ -28,7 +29,10 @@ import io.netty.handler.codec.http.DefaultHttpRequest;
 import io.netty.handler.codec.http.HttpHeaderNames;
 import io.netty.handler.codec.http.HttpHeaderValues;
 import io.netty.handler.codec.http.HttpMethod;
+import io.netty.handler.codec.http.HttpRequest;
+import io.netty.handler.codec.http.HttpServerCodec;
 import io.netty.handler.codec.http.HttpVersion;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -234,5 +238,40 @@ class Http1FramingEnforcingHandlerTest {
         channel.writeInbound("not-an-http-request");
 
         assertThat(channel.<Object>readInbound()).isEqualTo("not-an-http-request");
+    }
+
+    /**
+     * The enforcer resolves framing headers by canonical name, so it only sees names the decoder has normalised. With
+     * header validation off the padded name below survives the codec untouched and the framing checks cannot see it;
+     * that coupling is why the javadoc on {@link Http1FramingEnforcingHandler} calls out
+     * {@code server.http.request.headers.validation.enabled}.
+     */
+    @Test
+    void paddedTransferEncodingIsInvisibleToTheEnforcerWhenHeaderValidationIsDisabled() {
+        EmbeddedChannel codecChannel = new EmbeddedChannel(
+                new HttpServerCodec(16384, 32768, 32768, false), new Http1FramingEnforcingHandler());
+
+        String payload = "POST /p HTTP/1.1\r\n"
+                + "Host: x\r\n"
+                + "Content-Length: 6\r\n"
+                + "Transfer-Encoding : chunked\r\n"
+                + "\r\n"
+                + "0\r\n\r\n"
+                + "GET /SMUGGLED HTTP/1.1\r\n"
+                + "Host: x\r\n"
+                + "\r\n";
+        codecChannel.writeInbound(Unpooled.copiedBuffer(payload, StandardCharsets.ISO_8859_1));
+
+        HttpRequest first = codecChannel.readInbound();
+        assertThat(first.decoderResult().isSuccess()).isTrue();
+        assertThat(first.headers().getAll(HttpHeaderNames.TRANSFER_ENCODING))
+                .as("the canonical lookup the enforcer performs does not see the padded header")
+                .isEmpty();
+        assertThat(first.headers().get("Transfer-Encoding "))
+                .as("the codec kept the malformed name verbatim when validation is off")
+                .isEqualTo("chunked");
+        assertThat(codecChannel.isOpen())
+                .as("so the enforcer lets the request through")
+                .isTrue();
     }
 }

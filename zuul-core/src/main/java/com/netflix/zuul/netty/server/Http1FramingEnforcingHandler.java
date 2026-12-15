@@ -39,6 +39,13 @@ import org.jspecify.annotations.NullMarked;
  * <br/>
  * Force-closing (rather than writing a 400) is deliberate: once framing is ambiguous, we cannot trust where the
  * message body ends, and any bytes left in the decoder buffer would otherwise be parsed as the next request.
+ * <br/>
+ * Framing headers are resolved here by canonical name, so the checks below only see header names the decoder has
+ * already normalised. Coverage therefore depends on {@code server.http.request.headers.validation.enabled} (see
+ * {@link BaseZuulChannelInitializer#HTTP_REQUEST_HEADERS_VALIDATION_ENABLED}): with validation on, the default, a
+ * malformed name such as {@code "Transfer-Encoding "} is a decoder failure and is rejected by
+ * {@link Http1DecoderFailureRejectingHandler} before it gets here, while with validation off the codec keeps such
+ * names as-is and the framing headers they carry are invisible to these checks.
  */
 @NullMarked
 @Slf4j
