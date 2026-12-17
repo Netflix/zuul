@@ -22,6 +22,7 @@ import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.ChannelPromise;
+import io.netty.handler.codec.http2.Http2Error;
 import io.netty.handler.codec.http2.Http2Exception;
 import io.netty.handler.codec.http2.Http2Frame;
 import io.netty.handler.codec.http2.Http2GoAwayFrame;
@@ -54,17 +55,26 @@ public class Http2MetricsChannelHandlers {
     }
 
     protected void incrementCounter(Registry registry, String counterName, String metricId, Http2Frame frame) {
-        long errorCode;
+        String errorCode;
         if (frame instanceof Http2ResetFrame resetFrame) {
-            errorCode = resetFrame.errorCode();
+            errorCode = errorCodeTag(resetFrame.errorCode());
         } else if (frame instanceof Http2GoAwayFrame goAwayFrame) {
-            errorCode = goAwayFrame.errorCode();
+            errorCode = errorCodeTag(goAwayFrame.errorCode());
         } else {
-            errorCode = -1;
+            errorCode = "-1";
         }
 
-        registry.counter(counterName, "id", metricId, "frame", frame.name(), "error_code", Long.toString(errorCode))
+        registry.counter(counterName, "id", metricId, "frame", frame.name(), "error_code", errorCode)
                 .increment();
+    }
+
+    /**
+     * The peer chooses the RST_STREAM and GOAWAY error code and can send any 32-bit value, so codes defined by the
+     * HTTP/2 spec are tagged by name and anything else as unknown.
+     */
+    private static String errorCodeTag(long errorCode) {
+        Http2Error error = Http2Error.valueOf(errorCode);
+        return error != null ? error.name() : "unknown";
     }
 
     @ChannelHandler.Sharable
