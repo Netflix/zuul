@@ -219,9 +219,10 @@ public class BaseSslContextFactory implements SslContextFactory {
             }
 
             KeyStore trustStore = KeyStore.getInstance("JKS");
-            trustStore.load(
-                    new FileInputStream(serverSslConfig.getClientAuthTrustStoreFile()),
-                    trustStorePassword.toCharArray());
+            try (FileInputStream trustStoreStream =
+                    new FileInputStream(serverSslConfig.getClientAuthTrustStoreFile())) {
+                trustStore.load(trustStoreStream, trustStorePassword.toCharArray());
+            }
 
             Enumeration<String> aliases = trustStore.aliases();
             while (aliases.hasMoreElements()) {
