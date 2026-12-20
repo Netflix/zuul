@@ -40,6 +40,8 @@ import org.apache.commons.configuration.AbstractConfiguration;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 @SuppressWarnings("AddressSelection")
@@ -778,6 +780,37 @@ class HttpRequestMessageImplTest {
         // Default to using server port
         assertThat(HttpRequestMessageImpl.getOriginalPort(new SessionContext(), headers, 9999))
                 .isEqualTo(9999);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "443,   example.com:8443, 443,   https://example.com/path",
+        "1,     example.com:8443, 1,     https://example.com:1/path",
+        "65535, example.com:8443, 65535, https://example.com:65535/path",
+        "0,     example.com:8443, 8443,  https://example.com:8443/path",
+        "-1,    example.com,      7002,  https://example.com:7002/path",
+        "65536, example.com,      7002,  https://example.com:7002/path",
+        "abc,   example.com:8443, 8443,  https://example.com:8443/path",
+        "443x,  example.com,      7002,  https://example.com:7002/path"
+    })
+    void forwardedPortValidation(String forwardedPort, String host, int expectedPort, String expectedUri) {
+        Headers headers = new Headers();
+        headers.add(HttpHeaderNames.HOST, host);
+        headers.add(HttpHeaderNames.X_FORWARDED_PORT, forwardedPort);
+        request = new HttpRequestMessageImpl(
+                new SessionContext(),
+                "HTTP/1.1",
+                "GET",
+                "/path",
+                new HttpQueryParams(),
+                headers,
+                "192.168.0.2",
+                "https",
+                7002,
+                "localhost");
+
+        assertThat(request.reconstructURI()).isEqualTo(expectedUri);
+        assertThat(request.getOriginalPort()).isEqualTo(expectedPort);
     }
 
     @Test
