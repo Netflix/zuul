@@ -49,6 +49,7 @@ import java.util.Enumeration;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.ToDoubleFunction;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -62,9 +63,6 @@ public class BaseSslContextFactory implements SslContextFactory {
 
     private static final DynamicBooleanProperty ALLOW_USE_OPENSSL =
             new DynamicBooleanProperty("zuul.ssl.openssl.allow", true);
-
-    // matches Netty's OpenSSL defaults (@see io.netty.handler.ssl.OpenSsl)
-    private static final String[] DEFAULT_NAMED_GROUPS = {"x25519", "secp256r1", "secp384r1", "secp521r1"};
 
     static {
         // Install BouncyCastle provider.
@@ -90,8 +88,12 @@ public class BaseSslContextFactory implements SslContextFactory {
             SslContextBuilder builder = newBuilderForServer()
                     .ciphers(getCiphers(), getCiphersFilter())
                     .sessionTimeout(serverSslConfig.getSessionTimeout())
-                    .sslProvider(sslProvider)
-                    .option(OpenSslContextOption.GROUPS, getNamedGroups());
+                    .sslProvider(sslProvider);
+
+            String[] namedGroups = getNamedGroups();
+            if (namedGroups != null) {
+                builder = builder.option(OpenSslContextOption.GROUPS, namedGroups);
+            }
 
             if (serverSslConfig.getClientAuth() != null && trustedCerts != null && !trustedCerts.isEmpty()) {
                 builder = builder.trustManager(trustedCerts.toArray(new X509Certificate[0]))
@@ -187,8 +189,12 @@ public class BaseSslContextFactory implements SslContextFactory {
         return SupportedCipherSuiteFilter.INSTANCE;
     }
 
-    protected String[] getNamedGroups() {
-        return DEFAULT_NAMED_GROUPS;
+    /**
+     * Returns custom TLS named groups to apply via {@link OpenSslContextOption#GROUPS}, or {@code null} (default)
+     * to use Netty's OpenSSL/BoringSSL defaults (including {@code X25519MLKEM768} when supported).
+     */
+    protected String @Nullable [] getNamedGroups() {
+        return null;
     }
 
     protected List<X509Certificate> getTrustedX509Certificates()
