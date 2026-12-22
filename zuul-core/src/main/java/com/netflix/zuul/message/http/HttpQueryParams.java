@@ -166,10 +166,12 @@ public class HttpQueryParams implements Cloneable {
 
     public void removeAll(String name) {
         delegate.removeAll(name);
+        trailingEquals.remove(name);
     }
 
     public void clear() {
         delegate.clear();
+        trailingEquals.clear();
     }
 
     public Collection<Map.Entry<String, String>> entries() {
