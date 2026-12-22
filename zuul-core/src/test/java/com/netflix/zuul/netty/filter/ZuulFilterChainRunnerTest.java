@@ -44,6 +44,7 @@ import com.netflix.zuul.message.http.HttpRequestMessage;
 import com.netflix.zuul.message.http.HttpRequestMessageImpl;
 import com.netflix.zuul.message.http.HttpResponseMessage;
 import com.netflix.zuul.message.http.HttpResponseMessageImpl;
+import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
@@ -171,6 +172,40 @@ class ZuulFilterChainRunnerTest {
         verify(noOp, never()).processContentChunk(any(), any());
         verify(transformer, times(1)).processContentChunk(eq(response), eq(chunk));
         assertThat((HttpContent) channel.readInbound()).isSameAs(transformer.replacement);
+    }
+
+    @Test
+    void chunkPathReleasesExactlyOneReferenceOfTheReplacedChunk() {
+        ChunkTransformingOutboundFilter transformer = spy(new ChunkTransformingOutboundFilter());
+
+        ZuulFilter[] filters = new ZuulFilter[] {transformer};
+        ZuulFilterChainRunner runner = new ZuulFilterChainRunner(
+                filters, mock(FilterUsageNotifier.class), new FilterConstraints(List.of()), mock(Registry.class));
+
+        runner.filter(response);
+        channel.readInbound();
+
+        // Mimics what Netty's HttpObjectDecoder hands to the filter chain: a retained slice of the codec's
+        // cumulation buffer. Such a slice shares its reference count with the buffer it was sliced from
+        // whenever the allocator has no pooled-derived-buffer support, which is the case for the
+        // AdaptiveByteBufAllocator that became the default in Netty 4.2. Releasing anything more than the
+        // single reference owned by the runner therefore deallocates the cumulation buffer while the codec
+        // is still decoding the rest of the response.
+        ByteBuf cumulation = Unpooled.buffer(64).writeBytes("datamore".getBytes(UTF_8));
+        HttpContent chunk = new DefaultHttpContent(cumulation.readRetainedSlice(4));
+        assertThat(cumulation.refCnt()).isEqualTo(2);
+
+        runner.filter(response, chunk);
+
+        HttpContent replacement = channel.readInbound();
+        try {
+            assertThat(replacement).isSameAs(transformer.replacement);
+            assertThat(cumulation.refCnt()).isEqualTo(1);
+            assertThat(cumulation.toString(UTF_8)).isEqualTo("more");
+        } finally {
+            transformer.replacement.release();
+            cumulation.release();
+        }
     }
 
     @Test

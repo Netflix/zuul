@@ -650,6 +650,39 @@ abstract class BaseIntegrationTest {
     }
 
     @Test
+    void jumboChunkedOriginResponseShouldBeFullyGzipped() throws Exception {
+        // A jumbo origin response arrives as many HttpContent chunks, each of which GZipResponseFilter replaces
+        // with a compressed one. Over-releasing the original chunks deallocates the origin codec's cumulation
+        // buffer mid-response, which truncates the body even though a 200 was already sent to the client.
+        // The client doesn't send Accept-Encoding: gzip, so that the origin responds uncompressed and Zuul does
+        // the compression; QueryParamGatedGZipResponseFilter forces gzip for this request instead.
+        String expectedResponseBody = TestUtil.JUMBO_RESPONSE_BODY;
+
+        wireMock.register(get(anyUrl())
+                .willReturn(aResponse()
+                        .withStatus(200)
+                        .withBody(expectedResponseBody)
+                        .withHeader("Content-Type", TestUtil.COMPRESSIBLE_CONTENT_TYPE)));
+
+        URL url = new URL(zuulBaseUri + "/?gzipResponse=true");
+        HttpURLConnection connection = (HttpURLConnection) url.openConnection();
+        connection.setRequestMethod("GET");
+        connection.setAllowUserInteraction(false);
+        connection.setRequestProperty("Accept-Encoding", "");
+        InputStream inputStream = connection.getInputStream();
+        assertThat(connection.getResponseCode()).isEqualTo(200);
+        assertThat(connection.getHeaderField("Content-Encoding")).isEqualTo("gzip");
+        assertThat(connection.getHeaderField("Transfer-Encoding")).isEqualTo("chunked");
+        GZIPInputStream gzipInputStream = new GZIPInputStream(inputStream);
+        byte[] data = IOUtils.toByteArray(gzipInputStream);
+        String text = new String(data, TestUtil.CHARSET);
+        assertThat(text).isEqualTo(expectedResponseBody);
+        inputStream.close();
+        gzipInputStream.close();
+        connection.disconnect();
+    }
+
+    @Test
     @EnabledOnOs(value = {OS.LINUX})
     void epollIsAvailableOnLinux() {
         if (Epoll.unavailabilityCause() != null) {
