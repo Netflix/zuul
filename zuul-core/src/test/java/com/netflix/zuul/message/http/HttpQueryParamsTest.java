@@ -220,4 +220,25 @@ class HttpQueryParamsTest {
         assertThat(queryParams.toString()).isEqualTo(queryString);
         assertThat(queryParams.immutableCopy().toString()).isEqualTo(queryString);
     }
+
+    @Test
+    void removeAllPreservesTrailingEqualsOnlyForOtherKeys() {
+        HttpQueryParams params = HttpQueryParams.parse("keep=&flag=");
+        params.removeAll("flag");
+        params.add("flag", "");
+
+        assertThat(params.toEncodedString()).isEqualTo("keep=&flag");
+    }
+
+    @Test
+    void clearForgetsTrailingEqualsBeforeReuse() {
+        HttpQueryParams params = HttpQueryParams.parse("a=&b=");
+        params.clear();
+        params.add("a", "");
+        params.add("b", "");
+
+        assertThat(params.toEncodedString()).isEqualTo("a&b");
+        params.setTrailingEquals("b", true);
+        assertThat(params.toEncodedString()).isEqualTo("a&b=");
+    }
 }
