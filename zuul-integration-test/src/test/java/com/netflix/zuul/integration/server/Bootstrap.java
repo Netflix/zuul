@@ -32,6 +32,7 @@ import com.netflix.zuul.integration.server.filters.CrossThreadBoundaryFilter;
 import com.netflix.zuul.integration.server.filters.InboundRoutesFilter;
 import com.netflix.zuul.integration.server.filters.NeedsBodyBufferedInboundFilter;
 import com.netflix.zuul.integration.server.filters.NeedsBodyBufferedOutboundFilter;
+import com.netflix.zuul.integration.server.filters.QueryParamGatedGZipResponseFilter;
 import com.netflix.zuul.integration.server.filters.RequestHeaderFilter;
 import com.netflix.zuul.integration.server.filters.ResponseHeaderFilter;
 import com.netflix.zuul.netty.server.ClientRequestReceiver;
@@ -62,6 +63,7 @@ public class Bootstrap {
         classes.add(CrossThreadBoundaryFilter.class);
         classes.add(ResponseHeaderFilter.class);
         classes.add(NeedsBodyBufferedOutboundFilter.class);
+        classes.add(QueryParamGatedGZipResponseFilter.class);
 
         FILTER_TYPES = Collections.unmodifiableSet(classes);
     }

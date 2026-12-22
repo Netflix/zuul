@@ -51,7 +51,7 @@ public class Gzipper {
         if (bb.hasArray()) {
             /* avoid memory copy if possible */
             bytes = bb.array();
-            offset = bb.arrayOffset();
+            offset = bb.arrayOffset() + bb.readerIndex();
         } else {
             bytes = new byte[length];
             bb.getBytes(bb.readerIndex(), bytes);
@@ -60,14 +60,18 @@ public class Gzipper {
         gzos.write(bytes, offset, length);
     }
 
+    /**
+     * Compresses the content of the given chunk.
+     *
+     * <p>Ownership of {@code chunk} is not taken: the caller remains responsible for releasing it. See
+     * {@link com.netflix.zuul.filters.ZuulFilter#processContentChunk} for the surrounding contract.
+     */
     public void write(HttpContent chunk) {
         try {
             write(chunk.content());
             gzos.flush();
         } catch (IOException ioEx) {
             throw new ZuulException(ioEx, "Error Gzipping response content chunk", true);
-        } finally {
-            chunk.release();
         }
     }
 

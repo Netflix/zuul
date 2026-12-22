@@ -93,9 +93,9 @@ public class ZuulFilterChainRunner<T extends ZuulMessage> extends BaseZuulFilter
                         return;
                     }
                     // deallocate original chunk if necessary
-                    if ((newChunk != chunk) && (chunk.refCnt() > 0)) {
+                    if (newChunk != chunk) {
                         ByteBufUtil.touch(chunk, "Filter runner processing newChunk, filter: ", filterName);
-                        chunk.release(chunk.refCnt());
+                        chunk.release();
                     }
                     chunk = newChunk;
                 }

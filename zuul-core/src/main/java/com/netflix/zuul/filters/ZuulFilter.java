@@ -163,6 +163,23 @@ public interface ZuulFilter<I extends ZuulMessage, O extends ZuulMessage> extend
 
     /**
      * Optionally transform HTTP content chunk received.
+     *
+     * <p>Reference counting contract for {@code chunk}:
+     *
+     * <ul>
+     *   <li>Returning the same instance that was passed in hands ownership back to the caller, which remains
+     *       responsible for releasing it. Implementations must not release it.
+     *   <li>Returning a different, non-null instance leaves the caller responsible for releasing exactly one
+     *       reference of the original {@code chunk}. Implementations must not release it themselves, otherwise the
+     *       original is released twice.
+     *   <li>Returning {@code null} transfers ownership of {@code chunk} to the implementation, which must then
+     *       release it (or hand it to something that will, such as {@code Channel.writeAndFlush}).
+     * </ul>
+     *
+     * <p>Releasing more than the single reference owned by the caller is never safe: an {@link HttpContent} decoded
+     * by Netty is typically a retained slice of the codec's cumulation buffer, and depending on the allocator in use
+     * that slice may share its reference count with the buffer it was sliced from. Over-releasing it deallocates the
+     * cumulation buffer while the codec is still decoding, which breaks the connection mid-response.
      */
     default HttpContent processContentChunk(ZuulMessage zuulMessage, HttpContent chunk) {
         return chunk;

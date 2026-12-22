@@ -214,14 +214,18 @@ public class ZuulMessageImpl implements ZuulMessage {
             HttpContent origChunk = bodyChunks.get(i);
             ByteBufUtil.touch(origChunk, "ZuulMessage processing chunk, filter: ", filterName);
             HttpContent filteredChunk = filter.processContentChunk(this, origChunk);
+            if (filteredChunk == null) {
+                // Filter took ownership of the chunk and is responsible for releasing it. Drop it from the
+                // buffered body, otherwise disposeBufferedBody() would release it a second time.
+                bodyChunks.remove(i);
+                i--;
+                continue;
+            }
             ByteBufUtil.touch(filteredChunk, "ZuulMessage processing filteredChunk, filter: ", filterName);
-            if ((filteredChunk != null) && (filteredChunk != origChunk)) {
+            if (filteredChunk != origChunk) {
                 // filter actually did some processing, set the new chunk in and release the old chunk.
                 bodyChunks.set(i, filteredChunk);
-                int refCnt = origChunk.refCnt();
-                if (refCnt > 0) {
-                    origChunk.release(refCnt);
-                }
+                origChunk.release();
             }
         }
     }
