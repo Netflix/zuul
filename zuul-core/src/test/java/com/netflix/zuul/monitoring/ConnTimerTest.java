@@ -18,6 +18,7 @@ package com.netflix.zuul.monitoring;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.netflix.config.ConfigurationManager;
 import com.netflix.spectator.api.DefaultRegistry;
 import com.netflix.spectator.api.Registry;
 import com.netflix.spectator.api.histogram.PercentileTimer;
@@ -51,5 +52,34 @@ class ConnTimerTest {
         PercentileTimer meter3 = PercentileTimer.get(registry, registry.createId("foo.start-end", "bar", "baz"));
         assertThat(meter3).isNotNull();
         assertThat(meter3.totalTime()).isEqualTo(3000L);
+    }
+
+    @Test
+    void preciseTimingRecordsEachDurationOncePerMetric() {
+        var config = ConfigurationManager.getConfigInstance();
+        String key = "zuul.conn.precise_timing";
+        Object previous = config.getProperty(key);
+        EmbeddedChannel chan = new EmbeddedChannel();
+        try {
+            config.setProperty(key, true);
+            chan.attr(Server.CONN_DIMENSIONS).set(Attrs.newInstance());
+            Registry registry = new DefaultRegistry();
+            ConnTimer timer = ConnTimer.install(chan, registry, registry.createId("foo", "region", "west"));
+
+            timer.record(1000L, "start");
+            timer.record(5000L, "end");
+
+            assertThat(registry.timer("foo.start-end", "region", "west").count())
+                    .isEqualTo(1L);
+            assertThat(registry.timer("foo.pct.start-end", "region", "west").count())
+                    .isEqualTo(1L);
+        } finally {
+            chan.finishAndReleaseAll();
+            if (previous == null) {
+                config.clearProperty(key);
+            } else {
+                config.setProperty(key, previous);
+            }
+        }
     }
 }

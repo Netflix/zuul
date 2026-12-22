@@ -128,7 +128,7 @@ public final class ConnTimer {
     }
 
     private Id buildId(Id base, String from, String to, Map<String, String> tags) {
-        return registry.createId(metricBase.name() + '.' + from + '-' + to)
+        return registry.createId(base.name() + '.' + from + '-' + to)
                 .withTags(base.tags())
                 .withTags(tags);
     }
