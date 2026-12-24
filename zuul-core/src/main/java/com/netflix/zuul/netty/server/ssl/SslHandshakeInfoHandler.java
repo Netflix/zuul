@@ -49,6 +49,7 @@ import javax.net.ssl.ExtendedSSLSession;
 import javax.net.ssl.SNIHostName;
 import javax.net.ssl.SNIServerName;
 import javax.net.ssl.SSLException;
+import javax.net.ssl.SSLPeerUnverifiedException;
 import javax.net.ssl.SSLSession;
 import lombok.NonNull;
 import org.slf4j.Logger;
@@ -111,13 +112,7 @@ public class SslHandshakeInfoHandler extends ChannelInboundHandlerAdapter {
                     ClientAuth clientAuth = whichClientAuthEnum(ctx);
 
                     Certificate serverCert = null;
-                    X509Certificate peerCert = null;
-
-                    if ((clientAuth == ClientAuth.REQUIRE || clientAuth == ClientAuth.OPTIONAL)
-                            && session.getPeerCertificates() != null
-                            && session.getPeerCertificates().length > 0) {
-                        peerCert = (X509Certificate) session.getPeerCertificates()[0];
-                    }
+                    X509Certificate peerCert = getClientCertificate(session, clientAuth);
                     if (session.getLocalCertificates() != null && session.getLocalCertificates().length > 0) {
                         serverCert = session.getLocalCertificates()[0];
                     }
@@ -267,6 +262,23 @@ public class SslHandshakeInfoHandler extends ChannelInboundHandlerAdapter {
         return null;
     }
 
+    private static X509Certificate getClientCertificate(SSLSession session, ClientAuth clientAuth)
+            throws SSLPeerUnverifiedException {
+        if (clientAuth == ClientAuth.NONE) {
+            return null;
+        }
+        try {
+            Certificate[] chain = session.getPeerCertificates();
+            return chain == null || chain.length == 0 ? null : (X509Certificate) chain[0];
+        } catch (SSLPeerUnverifiedException e) {
+            // A successful handshake can omit the client certificate when it was only requested.
+            if (clientAuth == ClientAuth.OPTIONAL) {
+                return null;
+            }
+            throw e;
+        }
+    }
+
     private ClientAuth whichClientAuthEnum(ChannelHandlerContext ctx) {
         SslHandler sslhandler = ctx.channel().pipeline().get(SslHandler.class);
         if (sslhandler == null) {
@@ -305,7 +317,7 @@ public class SslHandshakeInfoHandler extends ChannelInboundHandlerAdapter {
 
             tagList.add(Tag.of("success", String.valueOf(sslHandshakeCompletionEvent.isSuccess())));
             if (SNI_LOGGING_ENABLED.get()) {
-                tagList.add(Tag.of("sni", handshakeInfo.getRequestedSni()));
+                tagList.add(Tag.of("sni", handshakeInfo == null ? "none" : handshakeInfo.getRequestedSni()));
             }
             spectatorRegistry.counter("server.ssl.handshake", tagList).increment();
         } catch (Exception e) {

@@ -50,6 +50,7 @@ import javax.net.ssl.SNIHostName;
 import javax.net.ssl.SNIServerName;
 import javax.net.ssl.SSLEngine;
 import javax.net.ssl.SSLException;
+import javax.net.ssl.SSLPeerUnverifiedException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -178,12 +179,7 @@ public class SslHandshakeInfoHandlerTest {
 
     @Test
     public void handshakeFailureWithClosedChannelException() throws Exception {
-        // Setup mocks
-        Registry registry = mock(Registry.class);
-        Counter counter = mock(Counter.class);
-        when(registry.counter(anyString())).thenReturn(counter);
-
-        // Create handler with mocked registry
+        Registry registry = new DefaultRegistry();
         SslHandshakeInfoHandler handler = new SslHandshakeInfoHandler(registry, false, "test");
 
         // Create channel and context
@@ -201,7 +197,18 @@ public class SslHandshakeInfoHandlerTest {
         // Trigger the event
         handler.userEventTriggered(ctx, failedEvent);
 
-        // Verify handler was removed from pipeline
+        assertThat(registry.counter(
+                                "server.ssl.handshake",
+                                "listener",
+                                "test",
+                                "success",
+                                "false",
+                                "sni",
+                                "none",
+                                "failure_cause",
+                                closedException.toString())
+                        .count())
+                .isEqualTo(1);
         assertThat(channel.pipeline().context(SslHandshakeInfoHandler.class)).isNull();
     }
 
@@ -316,6 +323,58 @@ public class SslHandshakeInfoHandlerTest {
                 .isEqualTo(PassportState.SERVER_CH_SSL_HANDSHAKE_COMPLETE);
 
         assertThat(channel.pipeline().context(SslHandshakeInfoHandler.class)).isNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    public void handshakeSuccessWithOptionalClientAuth(boolean hasClientCert) throws Exception {
+        Registry registry = new DefaultRegistry();
+        SslHandshakeInfoHandler handler = new SslHandshakeInfoHandler(registry, false, "test");
+        EmbeddedChannel channel = new EmbeddedChannel();
+        CurrentPassport.fromChannel(channel);
+
+        SSLEngine engine = mock(SSLEngine.class);
+        ExtendedSSLSession session = mock(ExtendedSSLSession.class);
+        when(engine.getSession()).thenReturn(session);
+        when(engine.getWantClientAuth()).thenReturn(true);
+        when(session.getProtocol()).thenReturn("TLSv1.3");
+        when(session.getCipherSuite()).thenReturn("TLS_AES_128_GCM_SHA256");
+        X509Certificate clientCert = hasClientCert ? mock(X509Certificate.class) : null;
+        if (hasClientCert) {
+            when(session.getPeerCertificates()).thenReturn(new Certificate[] {clientCert});
+        } else {
+            when(session.getPeerCertificates()).thenThrow(new SSLPeerUnverifiedException("peer not authenticated"));
+        }
+
+        SslHandler sslHandler = mock(SslHandler.class);
+        when(sslHandler.engine()).thenReturn(engine);
+        channel.pipeline().addLast("ssl", sslHandler);
+        channel.pipeline().addLast(handler);
+        handler.userEventTriggered(channel.pipeline().context(handler), SslHandshakeCompletionEvent.SUCCESS);
+
+        SslHandshakeInfo info =
+                channel.attr(SslHandshakeInfoHandler.ATTR_SSL_INFO).get();
+        assertThat(info).isNotNull();
+        assertThat(info.getClientAuthRequirement()).isEqualTo(ClientAuth.OPTIONAL);
+        assertThat(info.getClientCertificate()).isSameAs(clientCert);
+        assertThat(registry.counter(
+                                "server.ssl.handshake",
+                                "listener",
+                                "test",
+                                "success",
+                                "true",
+                                "sni",
+                                "none",
+                                "protocol",
+                                "TLSv1.3",
+                                "ciphersuite",
+                                "TLS_AES_128_GCM_SHA256",
+                                "clientauth",
+                                "OPTIONAL",
+                                "namedgroup",
+                                "unknown")
+                        .count())
+                .isEqualTo(1);
     }
 
     @Test
