@@ -20,6 +20,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.withSettings;
 
 import com.netflix.config.DynamicBooleanProperty;
 import com.netflix.netty.common.SourceAddressChannelHandler;
@@ -34,6 +35,7 @@ import io.netty.channel.ChannelOutboundHandlerAdapter;
 import io.netty.channel.ChannelPromise;
 import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.handler.ssl.ClientAuth;
+import io.netty.handler.ssl.OpenSslSession;
 import io.netty.handler.ssl.SslContextBuilder;
 import io.netty.handler.ssl.SslHandler;
 import io.netty.handler.ssl.SslHandshakeCompletionEvent;
@@ -53,6 +55,7 @@ import javax.net.ssl.SSLException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -318,8 +321,12 @@ public class SslHandshakeInfoHandlerTest {
         assertThat(channel.pipeline().context(SslHandshakeInfoHandler.class)).isNull();
     }
 
-    @Test
-    public void handshakeSuccessWithNamedGroup() throws Exception {
+    @ParameterizedTest
+    @CsvSource(
+            value = {"x25519, X25519MLKEM768, x25519", "null, X25519MLKEM768, X25519MLKEM768", "null, null, null"},
+            nullValues = "null")
+    public void handshakeSuccessWithNamedGroup(String channelGroup, String sessionGroup, String expectedGroup)
+            throws Exception {
         Registry registry = new DefaultRegistry();
 
         SslHandshakeInfoHandler handler = new SslHandshakeInfoHandler(registry, false, "test");
@@ -327,10 +334,12 @@ public class SslHandshakeInfoHandlerTest {
         EmbeddedChannel channel = new EmbeddedChannel();
         CurrentPassport.fromChannel(channel);
 
-        channel.attr(SslHandshakeInfoHandler.ATTR_SSL_NAMED_GROUP).set("x25519");
+        channel.attr(SslHandshakeInfoHandler.ATTR_SSL_NAMED_GROUP).set(channelGroup);
 
         SSLEngine sslEngine = mock(SSLEngine.class);
-        ExtendedSSLSession sslSession = mock(ExtendedSSLSession.class);
+        ExtendedSSLSession sslSession =
+                mock(ExtendedSSLSession.class, withSettings().extraInterfaces(OpenSslSession.class));
+        when(((OpenSslSession) sslSession).getNamedGroup()).thenReturn(sessionGroup);
         X509Certificate serverCert = mock(X509Certificate.class);
 
         when(sslEngine.getSession()).thenReturn(sslSession);
@@ -365,14 +374,14 @@ public class SslHandshakeInfoHandlerTest {
                                 "clientauth",
                                 "NONE",
                                 "namedgroup",
-                                "x25519")
+                                Objects.requireNonNullElse(expectedGroup, "unknown"))
                         .count())
                 .isEqualTo(1);
 
         SslHandshakeInfo info =
                 channel.attr(SslHandshakeInfoHandler.ATTR_SSL_INFO).get();
         assertThat(info).isNotNull();
-        assertThat(info.getNamedGroup()).isEqualTo("x25519");
+        assertThat(info.getNamedGroup()).isEqualTo(expectedGroup);
         assertThat(info.getProtocol()).isEqualTo("TLSv1.3");
         assertThat(info.getCipherSuite()).isEqualTo("TLS_AES_128_GCM_SHA256");
     }
