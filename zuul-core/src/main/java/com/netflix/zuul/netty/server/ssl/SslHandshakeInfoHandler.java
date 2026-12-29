@@ -32,6 +32,7 @@ import com.netflix.zuul.passport.PassportState;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.handler.ssl.ClientAuth;
+import io.netty.handler.ssl.OpenSslSession;
 import io.netty.handler.ssl.SniCompletionEvent;
 import io.netty.handler.ssl.SslCloseCompletionEvent;
 import io.netty.handler.ssl.SslHandler;
@@ -147,12 +148,17 @@ public class SslHandshakeInfoHandler extends ChannelInboundHandlerAdapter {
                         logger.warn("Error getting the request server names.", e);
                     }
 
+                    String namedGroup = ctx.channel().attr(ATTR_SSL_NAMED_GROUP).get();
+                    if (namedGroup == null && session instanceof OpenSslSession openSslSession) {
+                        namedGroup = openSslSession.getNamedGroup();
+                    }
+
                     SslHandshakeInfo info = SslHandshakeInfo.builder()
                             .requestedSni(requestedSni)
                             .isOfIntermediary(isSSlFromIntermediary)
                             .protocol(session.getProtocol())
                             .cipherSuite(session.getCipherSuite())
-                            .namedGroup(ctx.channel().attr(ATTR_SSL_NAMED_GROUP).get())
+                            .namedGroup(namedGroup)
                             .clientAuthRequirement(clientAuth)
                             .serverCertificate(serverCert)
                             .clientCertificate(peerCert)
