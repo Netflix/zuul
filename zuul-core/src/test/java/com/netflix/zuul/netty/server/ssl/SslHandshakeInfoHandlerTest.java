@@ -55,7 +55,6 @@ import javax.net.ssl.SSLException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -321,11 +320,22 @@ public class SslHandshakeInfoHandlerTest {
         assertThat(channel.pipeline().context(SslHandshakeInfoHandler.class)).isNull();
     }
 
-    @ParameterizedTest
-    @CsvSource(
-            value = {"x25519, X25519MLKEM768, x25519", "null, X25519MLKEM768, X25519MLKEM768", "null, null, null"},
-            nullValues = "null")
-    public void handshakeSuccessWithNamedGroup(String channelGroup, String sessionGroup, String expectedGroup)
+    @Test
+    public void handshakeSuccessWithNamedGroup() throws Exception {
+        assertNamedGroup("x25519", "X25519MLKEM768", "x25519");
+    }
+
+    @Test
+    public void handshakeUsesOpenSslGroupWhenAttributeIsAbsent() throws Exception {
+        assertNamedGroup(null, "X25519MLKEM768", "X25519MLKEM768");
+    }
+
+    @Test
+    public void handshakeWithoutKnownOpenSslGroup() throws Exception {
+        assertNamedGroup(null, null, null);
+    }
+
+    private static void assertNamedGroup(String channelGroup, String sessionGroup, String expectedGroup)
             throws Exception {
         Registry registry = new DefaultRegistry();
 
